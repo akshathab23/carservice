@@ -235,6 +235,20 @@ def get_dashboard():
         )
         mechanic_workload = serialize_rows(cursor.fetchall())
 
+        cursor.execute(
+            """
+            SELECT
+                DATE_FORMAT(service_date, '%Y-%m') AS month,
+                DATE_FORMAT(service_date, '%b %Y') AS month_label,
+                COUNT(*) AS service_count,
+                COALESCE(SUM(service_cost), 0) AS total_revenue
+            FROM services
+            GROUP BY month, month_label
+            ORDER BY month ASC
+            """
+        )
+        monthly_revenue = serialize_rows(cursor.fetchall())
+
         cursor.close()
         return jsonify({
             "stats": {
@@ -246,6 +260,7 @@ def get_dashboard():
             "recent_services": recent_services,
             "service_breakdown": service_breakdown,
             "mechanic_workload": mechanic_workload,
+            "monthly_revenue": monthly_revenue,
         })
     except mysql.connector.Error as err:
         return db_error_response(err, "Failed to load dashboard data")

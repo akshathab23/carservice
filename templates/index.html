@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VehicleCare — Vehicle Service Record Management System</title>
+    <title>VehicleCare — Automotive Service Management</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -11,7 +11,7 @@
         <!-- Mobile Sidebar Backdrop -->
         <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
-        <!-- Left Sidebar Navigation -->
+        <!-- Left Sidebar Navigation (Deep Navy / Charcoal) -->
         <aside id="sidebar" class="sidebar">
             <div class="sidebar-brand">
                 <div class="brand-icon">
@@ -24,10 +24,11 @@
                 </div>
                 <div>
                     <h1>VehicleCare</h1>
-                    <span>Service Management</span>
+                    <span>Auto Service Suite</span>
                 </div>
             </div>
 
+            <div class="nav-group-label">Workshop</div>
             <nav class="sidebar-nav" aria-label="Main Navigation">
                 <button class="nav-item active" data-section="dashboard">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -63,10 +64,18 @@
                 </button>
                 <button class="nav-item" data-section="history">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="11" cy="11" r="8"/>
-                        <path d="m21 21-4.3-4.3"/>
+                        <circle cx="12" cy="12" r="10"/>
+                        <polyline points="12 6 12 12 16 14"/>
                     </svg>
                     <span>Service History</span>
+                </button>
+                <button class="nav-item" data-section="analytics">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="20" x2="18" y2="10"/>
+                        <line x1="12" y1="20" x2="12" y2="4"/>
+                        <line x1="6" y1="20" x2="6" y2="14"/>
+                    </svg>
+                    <span>Analytics</span>
                 </button>
             </nav>
 
@@ -95,7 +104,10 @@
                     </div>
                 </div>
                 <div class="topbar-actions">
-                    <button id="quickAddServiceBtn" class="btn btn-primary">
+                    <button id="quickAddVehicleBtn" class="btn btn-outline">
+                        <span>+ Add Vehicle</span>
+                    </button>
+                    <button id="quickAddServiceBtn" class="btn btn-accent">
                         <span>+ Log Service</span>
                     </button>
                 </div>
@@ -104,6 +116,19 @@
             <main class="page-body">
                 <!-- ==================== DASHBOARD SECTION ==================== -->
                 <section id="section-dashboard" class="view-section active">
+                    <div class="hero-banner">
+                        <div class="hero-copy">
+                            <span class="hero-pill">Live Workshop Operations</span>
+                            <h3>Welcome back to VehicleCare</h3>
+                            <p>Monitor fleet service activity, mechanic workload, and real-time revenue directly from your MySQL database.</p>
+                        </div>
+                        <div class="hero-actions">
+                            <button class="btn btn-accent" id="heroLogServiceBtn">+ Log New Service</button>
+                            <button class="btn btn-hero-ghost" data-goto="history">Lookup Vehicle History</button>
+                            <button class="btn btn-hero-ghost" data-goto="analytics">View Analytics</button>
+                        </div>
+                    </div>
+
                     <div class="stats-grid">
                         <div class="stat-card">
                             <div class="stat-icon blue">
@@ -112,6 +137,7 @@
                             <div class="stat-info">
                                 <span class="stat-label">Registered Vehicles</span>
                                 <strong id="statVehicles" class="stat-value">0</strong>
+                                <span class="stat-foot">Active fleet records</span>
                             </div>
                         </div>
 
@@ -122,34 +148,60 @@
                             <div class="stat-info">
                                 <span class="stat-label">Total Service Records</span>
                                 <strong id="statServices" class="stat-value">0</strong>
+                                <span class="stat-foot">Logged workshop jobs</span>
                             </div>
                         </div>
 
                         <div class="stat-card">
-                            <div class="stat-icon indigo">
+                            <div class="stat-icon orange">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             </div>
                             <div class="stat-info">
                                 <span class="stat-label">Total Mechanics</span>
                                 <strong id="statMechanics" class="stat-value">0</strong>
+                                <span class="stat-foot">Certified technicians</span>
                             </div>
                         </div>
 
                         <div class="stat-card">
-                            <div class="stat-icon teal">
+                            <div class="stat-icon navy">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                             </div>
                             <div class="stat-info">
-                                <span class="stat-label">Total Service Revenue</span>
+                                <span class="stat-label">Total Revenue</span>
                                 <strong id="statRevenue" class="stat-value">₹0.00</strong>
+                                <span class="stat-foot">Cumulative service billing</span>
                             </div>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-split-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Monthly Revenue Overview</h3>
+                                    <p>Actual service billing grouped by month</p>
+                                </div>
+                                <button class="btn btn-outline btn-sm" data-goto="analytics">Full Analytics</button>
+                            </div>
+                            <div id="dashboardRevenueChart" class="chart-box"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Service Mix</h3>
+                                    <p>Distribution by service category</p>
+                                </div>
+                            </div>
+                            <div id="dashboardServiceMix" class="mix-list"></div>
                         </div>
                     </div>
 
                     <div class="card">
                         <div class="card-header">
                             <div>
-                                <h3>Recent Service Activities</h3>
+                                <h3>Recent Service Activity</h3>
                                 <p>Latest service records joined across vehicles and mechanics</p>
                             </div>
                             <button class="btn btn-outline btn-sm" data-goto="services">View All Services</button>
@@ -173,55 +225,6 @@
                             </table>
                         </div>
                     </div>
-
-                    <div class="two-col-grid">
-                        <div class="card">
-                            <div class="card-header">
-                                <div>
-                                    <h3>Service Summary by Type</h3>
-                                    <p>Aggregated via SQL GROUP BY, COUNT(), and SUM()</p>
-                                </div>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Service Type</th>
-                                            <th class="text-right">Count</th>
-                                            <th class="text-right">Total Cost</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="serviceBreakdownBody">
-                                        <tr><td colspan="3" class="empty-cell">Loading summary...</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-
-                        <div class="card">
-                            <div class="card-header">
-                                <div>
-                                    <h3>Mechanic Workload</h3>
-                                    <p>Jobs completed &amp; billed per mechanic</p>
-                                </div>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Mechanic</th>
-                                            <th>Specialization</th>
-                                            <th class="text-right">Jobs</th>
-                                            <th class="text-right">Billed</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="mechanicWorkloadBody">
-                                        <tr><td colspan="4" class="empty-cell">Loading workload...</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
                 </section>
 
                 <!-- ==================== VEHICLES SECTION ==================== -->
@@ -243,10 +246,18 @@
                                     <option value="Other">Other</option>
                                 </select>
                             </div>
-                            <button id="addVehicleBtn" class="btn btn-primary">+ Add Vehicle</button>
+                            <div class="toolbar-actions">
+                                <div class="view-toggle" role="group" aria-label="Vehicle view mode">
+                                    <button type="button" class="toggle-btn active" data-vehicle-view="cards">Cards</button>
+                                    <button type="button" class="toggle-btn" data-vehicle-view="table">Table</button>
+                                </div>
+                                <button id="addVehicleBtn" class="btn btn-primary">+ Add Vehicle</button>
+                            </div>
                         </div>
 
-                        <div class="table-responsive">
+                        <div id="vehicleCardsGrid" class="entity-cards-grid"></div>
+
+                        <div id="vehiclesTableWrapper" class="table-responsive hidden">
                             <table class="data-table">
                                 <thead>
                                     <tr>
@@ -304,12 +315,13 @@
                                         <th>Service Type</th>
                                         <th>Description</th>
                                         <th>Mechanic</th>
+                                        <th>Status</th>
                                         <th class="text-right">Cost</th>
                                         <th class="text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="servicesTableBody">
-                                    <tr><td colspan="8" class="empty-cell">Loading service records...</td></tr>
+                                    <tr><td colspan="9" class="empty-cell">Loading service records...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -329,22 +341,7 @@
                             <button id="addMechanicBtn" class="btn btn-primary">+ Add Mechanic</button>
                         </div>
 
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>ID</th>
-                                        <th>Name</th>
-                                        <th>Specialization</th>
-                                        <th>Phone</th>
-                                        <th class="text-right">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="mechanicsTableBody">
-                                    <tr><td colspan="5" class="empty-cell">Loading mechanics...</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
+                        <div id="mechanicsCardsGrid" class="entity-cards-grid"></div>
                     </div>
                 </section>
 
@@ -354,7 +351,7 @@
                         <div class="card-header">
                             <div>
                                 <h3>Vehicle Service History Lookup</h3>
-                                <p>Enter a vehicle registration number to view owner details, past services, and total expenditure</p>
+                                <p>Enter a vehicle registration number to view owner details, service timeline, and total expenditure</p>
                             </div>
                         </div>
                         <form id="historySearchForm" class="history-search-bar">
@@ -378,7 +375,7 @@
 
                             <div class="card expenditure-card">
                                 <div class="card-header">
-                                    <h3>Expenditure Summary</h3>
+                                    <h3>Total Service Expenditure</h3>
                                 </div>
                                 <div class="expenditure-stats">
                                     <div>
@@ -386,7 +383,7 @@
                                         <strong id="historyTotalServices" class="stat-value">0</strong>
                                     </div>
                                     <div>
-                                        <span class="stat-label">Total Service Expenditure</span>
+                                        <span class="stat-label">Total Expenditure</span>
                                         <strong id="historyTotalCost" class="stat-value">₹0.00</strong>
                                     </div>
                                 </div>
@@ -395,23 +392,59 @@
 
                         <div class="card">
                             <div class="card-header">
-                                <h3>Service Records</h3>
+                                <div>
+                                    <h3>Service Timeline</h3>
+                                    <p>Chronological record of maintenance and repairs</p>
+                                </div>
                             </div>
-                            <div class="table-responsive">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Service ID</th>
-                                            <th>Date</th>
-                                            <th>Service Type</th>
-                                            <th>Description</th>
-                                            <th>Mechanic</th>
-                                            <th class="text-right">Cost</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="historyServicesBody"></tbody>
-                                </table>
+                            <div id="historyTimeline" class="service-timeline"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== ANALYTICS SECTION ==================== -->
+                <section id="section-analytics" class="view-section">
+                    <div class="two-col-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Monthly Service Revenue</h3>
+                                    <p>Revenue trend calculated from MySQL service records</p>
+                                </div>
                             </div>
+                            <div id="analyticsRevenueChart" class="chart-box tall"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Monthly Service Activity</h3>
+                                    <p>Number of completed service jobs per month</p>
+                                </div>
+                            </div>
+                            <div id="analyticsActivityChart" class="chart-box tall"></div>
+                        </div>
+                    </div>
+
+                    <div class="two-col-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Revenue by Service Type</h3>
+                                    <p>Aggregated via SQL GROUP BY, COUNT(), and SUM()</p>
+                                </div>
+                            </div>
+                            <div id="analyticsTypeChart" class="mix-list"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Mechanic Workload &amp; Billing</h3>
+                                    <p>Jobs completed and total billed per mechanic</p>
+                                </div>
+                            </div>
+                            <div id="analyticsMechanicList" class="mix-list"></div>
                         </div>
                     </div>
                 </section>
@@ -450,7 +483,7 @@
                         </select>
                     </div>
                     <div class="form-group">
-                        <label for="vehicleModelInput">Model <span class="required">*</span></label>
+                        <label for="vehicleModelInput">Make &amp; Model <span class="required">*</span></label>
                         <input type="text" id="vehicleModelInput" required maxlength="100" placeholder="e.g., Honda City">
                     </div>
                     <div class="form-group full-width">

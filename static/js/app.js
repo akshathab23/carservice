@@ -22,15 +22,21 @@ const SECTION_META = {
     },
     history: {
         title: "Vehicle Service History",
-        subtitle: "Search by registration number to view past services and expenditure",
+        subtitle: "Search by registration number to view service timeline and expenditure",
+    },
+    analytics: {
+        title: "Workshop Analytics",
+        subtitle: "Monthly revenue, service activity, and mechanic workload from MySQL",
     },
 };
 
 const state = {
     activeSection: "dashboard",
+    vehicleViewMode: "cards",
     vehicles: [],
     mechanics: [],
     services: [],
+    dashboardData: null,
     pendingDeleteAction: null,
 };
 
@@ -50,6 +56,23 @@ function escapeHtml(value) {
 function formatCurrency(amount) {
     const num = Number(amount || 0);
     return `₹${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function getInitials(name) {
+    return (name || "M")
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() || "")
+        .join("");
+}
+
+function getServiceStatus(serviceDate) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (serviceDate && serviceDate > today) {
+        return { label: "Scheduled", cls: "scheduled" };
+    }
+    return { label: "Completed", cls: "completed" };
 }
 
 function showToast(message, type = "success") {
@@ -91,6 +114,115 @@ function showDeleteConfirm(message, onConfirm) {
 }
 
 // --------------------------------------------------------------------------
+// SVG Chart & Progress Bar Renderers (Zero External Dependencies)
+// --------------------------------------------------------------------------
+function renderBarChart(containerId, items, valueKey, labelKey, options = {}) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    if (!items || !items.length) {
+        container.innerHTML = '<div class="chart-empty">No service records available yet to plot this chart.</div>';
+        return;
+    }
+
+    const color = options.color || "#2563eb";
+    const formatValue = options.formatValue || ((v) => String(v));
+    const width = 560;
+    const height = 220;
+    const padLeft = 58;
+    const padRight = 18;
+    const padTop = 24;
+    const padBottom = 38;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const values = items.map((d) => Number(d[valueKey] || 0));
+    const maxVal = Math.max(...values, 1);
+    const slotW = plotW / items.length;
+    const barW = Math.min(44, slotW * 0.56);
+
+    const gridLines = [0, 0.25, 0.5, 0.75, 1]
+        .map((ratio) => {
+            const y = padTop + plotH - ratio * plotH;
+            const tickVal = maxVal * ratio;
+            const tickLabel = options.shortCurrency
+                ? `₹${Math.round(tickVal).toLocaleString("en-IN")}`
+                : Math.round(tickVal);
+            return `
+                <line x1="${padLeft}" y1="${y}" x2="${width - padRight}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3" />
+                <text x="${padLeft - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${tickLabel}</text>
+            `;
+        })
+        .join("");
+
+    const bars = items
+        .map((item, idx) => {
+            const val = Number(item[valueKey] || 0);
+            const barH = Math.max(4, (val / maxVal) * plotH);
+            const x = padLeft + idx * slotW + (slotW - barW) / 2;
+            const y = padTop + plotH - barH;
+            const label = escapeHtml(item[labelKey] || "");
+            const formatted = escapeHtml(formatValue(val));
+
+            return `
+                <g>
+                    <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="6" fill="${color}">
+                        <title>${label}: ${formatted}</title>
+                    </rect>
+                    <text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">${formatted}</text>
+                    <text x="${x + barW / 2}" y="${height - 14}" text-anchor="middle" font-size="10.5" fill="#475569">${label}</text>
+                </g>
+            `;
+        })
+        .join("");
+
+    container.innerHTML = `
+        <svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Bar chart">
+            ${gridLines}
+            <line x1="${padLeft}" y1="${padTop + plotH}" x2="${width - padRight}" y2="${padTop + plotH}" stroke="#cbd5e1" />
+            ${bars}
+        </svg>
+    `;
+}
+
+function renderMixBars(containerId, items, options = {}) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+
+    if (!items || !items.length) {
+        container.innerHTML = '<div class="chart-empty">No data available yet.</div>';
+        return;
+    }
+
+    const valueKey = options.valueKey || "total_cost";
+    const labelKey = options.labelKey || "service_type";
+    const countKey = options.countKey || "service_count";
+    const unit = options.unit || "job";
+    const barClass = options.orange ? "mix-bar-fill orange" : "mix-bar-fill";
+    const maxVal = Math.max(...items.map((i) => Number(i[valueKey] || 0)), 1);
+
+    container.innerHTML = items
+        .map((item) => {
+            const val = Number(item[valueKey] || 0);
+            const count = Number(item[countKey] || 0);
+            const unitLabel = count === 1 ? unit : `${unit}s`;
+            const pct = Math.max(4, Math.round((val / maxVal) * 100));
+            return `
+                <div class="mix-item">
+                    <div class="mix-item-head">
+                        <strong>${escapeHtml(item[labelKey])}</strong>
+                        <span>${count} ${unitLabel} · ${formatCurrency(val)}</span>
+                    </div>
+                    <div class="mix-bar-track">
+                        <div class="${barClass}" style="width: ${pct}%"></div>
+                    </div>
+                </div>
+            `;
+        })
+        .join("");
+}
+
+// --------------------------------------------------------------------------
 // Navigation & Health Check
 // --------------------------------------------------------------------------
 function switchSection(section) {
@@ -108,7 +240,6 @@ function switchSection(section) {
     document.getElementById("pageTitle").textContent = meta.title;
     document.getElementById("pageSubtitle").textContent = meta.subtitle;
 
-    // Close mobile drawer
     document.getElementById("sidebar").classList.remove("open");
     document.getElementById("sidebarBackdrop").classList.remove("open");
 
@@ -117,6 +248,7 @@ function switchSection(section) {
     if (section === "services") loadServicesView();
     if (section === "mechanics") loadMechanics();
     if (section === "history") loadHistoryQuickPicks();
+    if (section === "analytics") loadAnalytics();
 }
 
 async function checkHealth() {
@@ -133,15 +265,30 @@ async function checkHealth() {
 }
 
 // --------------------------------------------------------------------------
-// Dashboard
+// Dashboard & Analytics (Live from MySQL)
 // --------------------------------------------------------------------------
 async function loadDashboard() {
     try {
         const data = await apiRequest("/api/dashboard");
+        state.dashboardData = data;
+
         document.getElementById("statVehicles").textContent = data.stats.total_vehicles;
         document.getElementById("statServices").textContent = data.stats.total_services;
         document.getElementById("statMechanics").textContent = data.stats.total_mechanics;
         document.getElementById("statRevenue").textContent = formatCurrency(data.stats.total_revenue);
+
+        renderBarChart("dashboardRevenueChart", data.monthly_revenue || [], "total_revenue", "month_label", {
+            color: "#2563eb",
+            shortCurrency: true,
+            formatValue: (v) => `₹${Math.round(v).toLocaleString("en-IN")}`,
+        });
+
+        renderMixBars("dashboardServiceMix", (data.service_breakdown || []).slice(0, 5), {
+            valueKey: "total_cost",
+            labelKey: "service_type",
+            countKey: "service_count",
+            unit: "job",
+        });
 
         const recentBody = document.getElementById("recentServicesBody");
         if (!data.recent_services.length) {
@@ -162,39 +309,41 @@ async function loadDashboard() {
                 )
                 .join("");
         }
+    } catch (err) {
+        showToast(err.message, "error");
+    }
+}
 
-        const breakdownBody = document.getElementById("serviceBreakdownBody");
-        if (!data.service_breakdown.length) {
-            breakdownBody.innerHTML = '<tr><td colspan="3" class="empty-cell">No service data yet.</td></tr>';
-        } else {
-            breakdownBody.innerHTML = data.service_breakdown
-                .map(
-                    (row) => `
-                <tr>
-                    <td>${escapeHtml(row.service_type)}</td>
-                    <td class="text-right">${row.service_count}</td>
-                    <td class="text-right"><strong>${formatCurrency(row.total_cost)}</strong></td>
-                </tr>`
-                )
-                .join("");
-        }
+async function loadAnalytics() {
+    try {
+        const data = await apiRequest("/api/dashboard");
+        state.dashboardData = data;
 
-        const workloadBody = document.getElementById("mechanicWorkloadBody");
-        if (!data.mechanic_workload.length) {
-            workloadBody.innerHTML = '<tr><td colspan="4" class="empty-cell">No mechanics registered.</td></tr>';
-        } else {
-            workloadBody.innerHTML = data.mechanic_workload
-                .map(
-                    (m) => `
-                <tr>
-                    <td>${escapeHtml(m.name)}</td>
-                    <td>${escapeHtml(m.specialization)}</td>
-                    <td class="text-right">${m.jobs_completed}</td>
-                    <td class="text-right"><strong>${formatCurrency(m.total_billed)}</strong></td>
-                </tr>`
-                )
-                .join("");
-        }
+        renderBarChart("analyticsRevenueChart", data.monthly_revenue || [], "total_revenue", "month_label", {
+            color: "#2563eb",
+            shortCurrency: true,
+            formatValue: (v) => `₹${Math.round(v).toLocaleString("en-IN")}`,
+        });
+
+        renderBarChart("analyticsActivityChart", data.monthly_revenue || [], "service_count", "month_label", {
+            color: "#f97316",
+            formatValue: (v) => `${v} ${v === 1 ? "job" : "jobs"}`,
+        });
+
+        renderMixBars("analyticsTypeChart", data.service_breakdown || [], {
+            valueKey: "total_cost",
+            labelKey: "service_type",
+            countKey: "service_count",
+            unit: "job",
+        });
+
+        renderMixBars("analyticsMechanicList", data.mechanic_workload || [], {
+            valueKey: "total_billed",
+            labelKey: "name",
+            countKey: "jobs_completed",
+            unit: "job",
+            orange: true,
+        });
     } catch (err) {
         showToast(err.message, "error");
     }
@@ -203,6 +352,15 @@ async function loadDashboard() {
 // --------------------------------------------------------------------------
 // Vehicles
 // --------------------------------------------------------------------------
+function setVehicleViewMode(mode) {
+    state.vehicleViewMode = mode;
+    document.querySelectorAll("[data-vehicle-view]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.vehicleView === mode);
+    });
+    document.getElementById("vehicleCardsGrid").classList.toggle("hidden", mode !== "cards");
+    document.getElementById("vehiclesTableWrapper").classList.toggle("hidden", mode !== "table");
+}
+
 async function loadVehicles() {
     const search = document.getElementById("vehicleSearchInput").value.trim();
     const type = document.getElementById("vehicleTypeFilter").value;
@@ -213,18 +371,46 @@ async function loadVehicles() {
     try {
         const data = await apiRequest(`/api/vehicles?${params.toString()}`);
         state.vehicles = data.vehicles;
-        renderVehiclesTable();
+        renderVehicles();
     } catch (err) {
         showToast(err.message, "error");
     }
 }
 
-function renderVehiclesTable() {
+function renderVehicles() {
+    const cardsGrid = document.getElementById("vehicleCardsGrid");
     const tbody = document.getElementById("vehiclesTableBody");
+
     if (!state.vehicles.length) {
+        cardsGrid.innerHTML = '<div class="chart-empty" style="grid-column: 1/-1;">No vehicles match your search.</div>';
         tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">No vehicles match your search.</td></tr>';
         return;
     }
+
+    cardsGrid.innerHTML = state.vehicles
+        .map(
+            (v) => `
+        <article class="entity-card">
+            <div class="entity-card-top">
+                <div>
+                    <span class="reg-pill">${escapeHtml(v.registration_number)}</span>
+                    <div class="entity-card-title" style="margin-top: 8px;">${escapeHtml(v.model)}</div>
+                    <div class="entity-card-sub">Vehicle ID #${v.vehicle_id}</div>
+                </div>
+                <span class="badge">${escapeHtml(v.vehicle_type)}</span>
+            </div>
+            <div class="entity-card-meta">
+                <div><span>Owner</span><strong>${escapeHtml(v.owner_name)}</strong></div>
+                <div><span>Phone</span><strong>${escapeHtml(v.phone)}</strong></div>
+            </div>
+            <div class="entity-card-actions">
+                <button class="btn btn-outline btn-sm" onclick="viewVehicleHistory('${escapeHtml(v.registration_number)}')">History</button>
+                <button class="btn btn-outline btn-sm" onclick="editVehicle(${v.vehicle_id})">Edit</button>
+                <button class="btn btn-danger btn-sm" onclick="confirmDeleteVehicle(${v.vehicle_id}, '${escapeHtml(v.registration_number)}')">Delete</button>
+            </div>
+        </article>`
+        )
+        .join("");
 
     tbody.innerHTML = state.vehicles
         .map(
@@ -316,7 +502,11 @@ async function handleVehicleSubmit(event) {
             showToast(res.message);
         }
         closeModal("vehicleModal");
-        await loadVehicles();
+        if (state.activeSection === "dashboard") {
+            await loadDashboard();
+        } else {
+            await loadVehicles();
+        }
     } catch (err) {
         showToast(err.message, "error");
     }
@@ -333,34 +523,41 @@ async function loadMechanics() {
     try {
         const data = await apiRequest(`/api/mechanics?${params.toString()}`);
         state.mechanics = data.mechanics;
-        renderMechanicsTable();
+        renderMechanicsCards();
     } catch (err) {
         showToast(err.message, "error");
     }
 }
 
-function renderMechanicsTable() {
-    const tbody = document.getElementById("mechanicsTableBody");
+function renderMechanicsCards() {
+    const grid = document.getElementById("mechanicsCardsGrid");
     if (!state.mechanics.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No mechanics found.</td></tr>';
+        grid.innerHTML = '<div class="chart-empty" style="grid-column: 1/-1;">No mechanics found.</div>';
         return;
     }
 
-    tbody.innerHTML = state.mechanics
+    grid.innerHTML = state.mechanics
         .map(
             (m) => `
-        <tr>
-            <td>#${m.mechanic_id}</td>
-            <td><strong>${escapeHtml(m.name)}</strong></td>
-            <td><span class="badge">${escapeHtml(m.specialization)}</span></td>
-            <td>${escapeHtml(m.phone)}</td>
-            <td class="text-right">
-                <div class="action-btns">
-                    <button class="btn btn-outline btn-sm" onclick="editMechanic(${m.mechanic_id})">Edit</button>
-                    <button class="btn btn-danger btn-sm" onclick="confirmDeleteMechanic(${m.mechanic_id}, '${escapeHtml(m.name)}')">Delete</button>
+        <article class="entity-card">
+            <div class="entity-card-top">
+                <div class="mechanic-head">
+                    <div class="mechanic-avatar">${escapeHtml(getInitials(m.name))}</div>
+                    <div>
+                        <div class="entity-card-title">${escapeHtml(m.name)}</div>
+                        <div class="entity-card-sub">Mechanic #${m.mechanic_id}</div>
+                    </div>
                 </div>
-            </td>
-        </tr>`
+            </div>
+            <div class="entity-card-meta">
+                <div><span>Specialization</span><strong>${escapeHtml(m.specialization)}</strong></div>
+                <div><span>Phone</span><strong>${escapeHtml(m.phone)}</strong></div>
+            </div>
+            <div class="entity-card-actions">
+                <button class="btn btn-outline btn-sm" onclick="editMechanic(${m.mechanic_id})">Edit</button>
+                <button class="btn btn-danger btn-sm" onclick="confirmDeleteMechanic(${m.mechanic_id}, '${escapeHtml(m.name)}')">Delete</button>
+            </div>
+        </article>`
         )
         .join("");
 }
@@ -492,13 +689,14 @@ async function loadServices() {
 function renderServicesTable() {
     const tbody = document.getElementById("servicesTableBody");
     if (!state.services.length) {
-        tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">No service records match your filters.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No service records match your filters.</td></tr>';
         return;
     }
 
     tbody.innerHTML = state.services
-        .map(
-            (s) => `
+        .map((s) => {
+            const status = getServiceStatus(s.service_date);
+            return `
         <tr>
             <td>#${s.service_id}</td>
             <td>${escapeHtml(s.service_date)}</td>
@@ -506,6 +704,7 @@ function renderServicesTable() {
             <td><span class="badge">${escapeHtml(s.service_type)}</span></td>
             <td>${escapeHtml(s.description)}</td>
             <td>${escapeHtml(s.mechanic_name)}</td>
+            <td><span class="status-pill ${status.cls}">${status.label}</span></td>
             <td class="text-right"><strong>${formatCurrency(s.service_cost)}</strong></td>
             <td class="text-right">
                 <div class="action-btns">
@@ -513,8 +712,8 @@ function renderServicesTable() {
                     <button class="btn btn-danger btn-sm" onclick="confirmDeleteService(${s.service_id})">Delete</button>
                 </div>
             </td>
-        </tr>`
-        )
+        </tr>`;
+        })
         .join("");
 }
 
@@ -608,7 +807,7 @@ async function handleServiceSubmit(event) {
 }
 
 // --------------------------------------------------------------------------
-// Vehicle Service History
+// Vehicle Service History (Vertical Timeline)
 // --------------------------------------------------------------------------
 async function loadHistoryQuickPicks() {
     try {
@@ -645,7 +844,7 @@ async function searchVehicleHistory(regNumber) {
             <div class="detail-item"><span>Registration No</span><strong>${escapeHtml(v.registration_number)}</strong></div>
             <div class="detail-item"><span>Owner Name</span><strong>${escapeHtml(v.owner_name)}</strong></div>
             <div class="detail-item"><span>Vehicle Type</span><strong>${escapeHtml(v.vehicle_type)}</strong></div>
-            <div class="detail-item"><span>Model</span><strong>${escapeHtml(v.model)}</strong></div>
+            <div class="detail-item"><span>Make &amp; Model</span><strong>${escapeHtml(v.model)}</strong></div>
             <div class="detail-item"><span>Phone</span><strong>${escapeHtml(v.phone)}</strong></div>
             <div class="detail-item"><span>Vehicle ID</span><strong>#${v.vehicle_id}</strong></div>
         `;
@@ -653,21 +852,27 @@ async function searchVehicleHistory(regNumber) {
         document.getElementById("historyTotalServices").textContent = data.summary.total_services;
         document.getElementById("historyTotalCost").textContent = formatCurrency(data.summary.total_expenditure);
 
-        const tbody = document.getElementById("historyServicesBody");
+        const timeline = document.getElementById("historyTimeline");
         if (!data.services.length) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No service records found for this vehicle.</td></tr>';
+            timeline.innerHTML = '<div class="chart-empty">No service records found for this vehicle.</div>';
         } else {
-            tbody.innerHTML = data.services
+            timeline.innerHTML = data.services
                 .map(
                     (s) => `
-                <tr>
-                    <td>#${s.service_id}</td>
-                    <td>${escapeHtml(s.service_date)}</td>
-                    <td><span class="badge">${escapeHtml(s.service_type)}</span></td>
-                    <td>${escapeHtml(s.description)}</td>
-                    <td>${escapeHtml(s.mechanic_name)} <small>(${escapeHtml(s.mechanic_specialization)})</small></td>
-                    <td class="text-right"><strong>${formatCurrency(s.service_cost)}</strong></td>
-                </tr>`
+                <div class="timeline-item">
+                    <div class="timeline-head">
+                        <div>
+                            <span class="timeline-date">${escapeHtml(s.service_date)}</span>
+                            <span class="badge" style="margin-left: 8px;">${escapeHtml(s.service_type)}</span>
+                        </div>
+                        <span class="timeline-cost">${formatCurrency(s.service_cost)}</span>
+                    </div>
+                    <p class="timeline-desc">${escapeHtml(s.description)}</p>
+                    <div class="timeline-meta">
+                        <span><strong>Service ID:</strong> #${s.service_id}</span>
+                        <span><strong>Mechanic:</strong> ${escapeHtml(s.mechanic_name)} (${escapeHtml(s.mechanic_specialization)})</span>
+                    </div>
+                </div>`
                 )
                 .join("");
         }
@@ -683,7 +888,6 @@ async function searchVehicleHistory(regNumber) {
 // Event Listeners & Initialization
 // --------------------------------------------------------------------------
 document.addEventListener("DOMContentLoaded", () => {
-    // Sidebar navigation
     document.querySelectorAll(".nav-item").forEach((btn) => {
         btn.addEventListener("click", () => switchSection(btn.dataset.section));
     });
@@ -692,7 +896,10 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.addEventListener("click", () => switchSection(btn.dataset.goto));
     });
 
-    // Mobile menu toggle
+    document.querySelectorAll("[data-vehicle-view]").forEach((btn) => {
+        btn.addEventListener("click", () => setVehicleViewMode(btn.dataset.vehicleView));
+    });
+
     document.getElementById("menuToggleBtn").addEventListener("click", () => {
         document.getElementById("sidebar").classList.toggle("open");
         document.getElementById("sidebarBackdrop").classList.toggle("open");
@@ -703,12 +910,10 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("sidebarBackdrop").classList.remove("open");
     });
 
-    // Modal close buttons
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
         btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
     });
 
-    // Delete confirmation
     document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
         if (!state.pendingDeleteAction) return;
         try {
@@ -723,6 +928,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Vehicle actions
     document.getElementById("addVehicleBtn").addEventListener("click", openAddVehicleModal);
+    document.getElementById("quickAddVehicleBtn").addEventListener("click", openAddVehicleModal);
     document.getElementById("vehicleForm").addEventListener("submit", handleVehicleSubmit);
     document.getElementById("vehicleSearchInput").addEventListener("input", loadVehicles);
     document.getElementById("vehicleTypeFilter").addEventListener("change", loadVehicles);
@@ -735,6 +941,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Service actions
     document.getElementById("addServiceBtn").addEventListener("click", openAddServiceModal);
     document.getElementById("quickAddServiceBtn").addEventListener("click", openAddServiceModal);
+    document.getElementById("heroLogServiceBtn").addEventListener("click", openAddServiceModal);
     document.getElementById("serviceForm").addEventListener("submit", handleServiceSubmit);
     document.getElementById("serviceSearchInput").addEventListener("input", loadServices);
     document.getElementById("serviceTypeFilter").addEventListener("change", loadServices);
@@ -751,7 +958,6 @@ document.addEventListener("DOMContentLoaded", () => {
         searchVehicleHistory(reg);
     });
 
-    // Initial load
     checkHealth();
     loadDashboard();
 });

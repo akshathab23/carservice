@@ -1,0 +1,28 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Python Virtual Environments & Bytecode
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local Database & Temporary Files
+setup_mysql_user.sql
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.tmp
+*.temp
+*.log
+
+# OS / IDE Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

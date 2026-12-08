@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VehicleCare — Vehicle Service Record Management System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Mobile Sidebar Backdrop -->
+        <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+        <!-- Left Sidebar Navigation -->
+        <aside id="sidebar" class="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+                        <circle cx="7" cy="17" r="2"/>
+                        <path d="M9 17h6"/>
+                        <circle cx="17" cy="17" r="2"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1>VehicleCare</h1>
+                    <span>Service Management</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav" aria-label="Main Navigation">
+                <button class="nav-item active" data-section="dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="3" width="7" height="7" rx="1"/>
+                        <rect x="14" y="3" width="7" height="7" rx="1"/>
+                        <rect x="14" y="14" width="7" height="7" rx="1"/>
+                        <rect x="3" y="14" width="7" height="7" rx="1"/>
+                    </svg>
+                    <span>Dashboard</span>
+                </button>
+                <button class="nav-item" data-section="vehicles">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M5 17h14v-5l-2-5H7L5 12v5z"/>
+                        <circle cx="7.5" cy="17.5" r="1.5"/>
+                        <circle cx="16.5" cy="17.5" r="1.5"/>
+                    </svg>
+                    <span>Vehicles</span>
+                </button>
+                <button class="nav-item" data-section="services">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+                    </svg>
+                    <span>Services</span>
+                </button>
+                <button class="nav-item" data-section="mechanics">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                        <circle cx="9" cy="7" r="4"/>
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                    </svg>
+                    <span>Mechanics</span>
+                </button>
+                <button class="nav-item" data-section="history">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <span>Service History</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div id="dbStatusBadge" class="db-status connecting">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Checking MySQL...</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <div class="main-content">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button id="menuToggleBtn" class="menu-toggle" aria-label="Toggle navigation">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="3" y1="12" x2="21" y2="12"/>
+                            <line x1="3" y1="6" x2="21" y2="6"/>
+                            <line x1="3" y1="18" x2="21" y2="18"/>
+                        </svg>
+                    </button>
+                    <div>
+                        <h2 id="pageTitle">Dashboard</h2>
+                        <p id="pageSubtitle">Live workshop overview from MySQL database</p>
+                    </div>
+                </div>
+                <div class="topbar-actions">
+                    <button id="quickAddServiceBtn" class="btn btn-primary">
+                        <span>+ Log Service</span>
+                    </button>
+                </div>
+            </header>
+
+            <main class="page-body">
+                <!-- ==================== DASHBOARD SECTION ==================== -->
+                <section id="section-dashboard" class="view-section active">
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-icon blue">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 17h14v-5l-2-5H7L5 12v5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">Registered Vehicles</span>
+                                <strong id="statVehicles" class="stat-value">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="stat-card">
+                            <div class="stat-icon sky">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">Total Service Records</span>
+                                <strong id="statServices" class="stat-value">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="stat-card">
+                            <div class="stat-icon indigo">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">Total Mechanics</span>
+                                <strong id="statMechanics" class="stat-value">0</strong>
+                            </div>
+                        </div>
+
+                        <div class="stat-card">
+                            <div class="stat-icon teal">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                            </div>
+                            <div class="stat-info">
+                                <span class="stat-label">Total Service Revenue</span>
+                                <strong id="statRevenue" class="stat-value">₹0.00</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Recent Service Activities</h3>
+                                <p>Latest service records joined across vehicles and mechanics</p>
+                            </div>
+                            <button class="btn btn-outline btn-sm" data-goto="services">View All Services</button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Date</th>
+                                        <th>Vehicle</th>
+                                        <th>Owner</th>
+                                        <th>Service Type</th>
+                                        <th>Mechanic</th>
+                                        <th class="text-right">Cost</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recentServicesBody">
+                                    <tr><td colspan="7" class="empty-cell">Loading recent services...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="two-col-grid">
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Service Summary by Type</h3>
+                                    <p>Aggregated via SQL GROUP BY, COUNT(), and SUM()</p>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Service Type</th>
+                                            <th class="text-right">Count</th>
+                                            <th class="text-right">Total Cost</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="serviceBreakdownBody">
+                                        <tr><td colspan="3" class="empty-cell">Loading summary...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div>
+                                    <h3>Mechanic Workload</h3>
+                                    <p>Jobs completed &amp; billed per mechanic</p>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Mechanic</th>
+                                            <th>Specialization</th>
+                                            <th class="text-right">Jobs</th>
+                                            <th class="text-right">Billed</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mechanicWorkloadBody">
+                                        <tr><td colspan="4" class="empty-cell">Loading workload...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== VEHICLES SECTION ==================== -->
+                <section id="section-vehicles" class="view-section">
+                    <div class="card">
+                        <div class="toolbar">
+                            <div class="toolbar-filters">
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" id="vehicleSearchInput" placeholder="Search by owner, reg no, model, or phone...">
+                                </div>
+                                <select id="vehicleTypeFilter" class="filter-select">
+                                    <option value="">All Vehicle Types</option>
+                                    <option value="Car">Car</option>
+                                    <option value="SUV">SUV</option>
+                                    <option value="Bike">Bike</option>
+                                    <option value="Truck">Truck</option>
+                                    <option value="Van">Van</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                            <button id="addVehicleBtn" class="btn btn-primary">+ Add Vehicle</button>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Registration No</th>
+                                        <th>Owner Name</th>
+                                        <th>Type</th>
+                                        <th>Model</th>
+                                        <th>Phone</th>
+                                        <th class="text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="vehiclesTableBody">
+                                    <tr><td colspan="7" class="empty-cell">Loading vehicles...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== SERVICES SECTION ==================== -->
+                <section id="section-services" class="view-section">
+                    <div class="card">
+                        <div class="toolbar">
+                            <div class="toolbar-filters">
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" id="serviceSearchInput" placeholder="Search reg no, owner, type, mechanic, description...">
+                                </div>
+                                <select id="serviceTypeFilter" class="filter-select">
+                                    <option value="">All Service Types</option>
+                                    <option value="Periodic Maintenance">Periodic Maintenance</option>
+                                    <option value="Brake Service">Brake Service</option>
+                                    <option value="AC Repair">AC Repair</option>
+                                    <option value="Engine Tune-up">Engine Tune-up</option>
+                                    <option value="Electrical Diagnostics">Electrical Diagnostics</option>
+                                    <option value="Wheel Alignment">Wheel Alignment</option>
+                                    <option value="Full Overhaul">Full Overhaul</option>
+                                    <option value="Body & Paint">Body &amp; Paint</option>
+                                </select>
+                                <select id="serviceMechanicFilter" class="filter-select">
+                                    <option value="">All Mechanics</option>
+                                </select>
+                            </div>
+                            <button id="addServiceBtn" class="btn btn-primary">+ Add Service</button>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Date</th>
+                                        <th>Vehicle</th>
+                                        <th>Service Type</th>
+                                        <th>Description</th>
+                                        <th>Mechanic</th>
+                                        <th class="text-right">Cost</th>
+                                        <th class="text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="servicesTableBody">
+                                    <tr><td colspan="8" class="empty-cell">Loading service records...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== MECHANICS SECTION ==================== -->
+                <section id="section-mechanics" class="view-section">
+                    <div class="card">
+                        <div class="toolbar">
+                            <div class="toolbar-filters">
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" id="mechanicSearchInput" placeholder="Search by name, specialization, or phone...">
+                                </div>
+                            </div>
+                            <button id="addMechanicBtn" class="btn btn-primary">+ Add Mechanic</button>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Name</th>
+                                        <th>Specialization</th>
+                                        <th>Phone</th>
+                                        <th class="text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="mechanicsTableBody">
+                                    <tr><td colspan="5" class="empty-cell">Loading mechanics...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ==================== SERVICE HISTORY SECTION ==================== -->
+                <section id="section-history" class="view-section">
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Vehicle Service History Lookup</h3>
+                                <p>Enter a vehicle registration number to view owner details, past services, and total expenditure</p>
+                            </div>
+                        </div>
+                        <form id="historySearchForm" class="history-search-bar">
+                            <div class="search-box large">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                                <input type="text" id="historyRegInput" placeholder="Enter Registration Number (e.g., KA01AB1234)" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Search History</button>
+                        </form>
+                        <div id="historyQuickPicks" class="quick-picks"></div>
+                    </div>
+
+                    <div id="historyResultContainer" class="history-results hidden">
+                        <div class="two-col-grid">
+                            <div class="card">
+                                <div class="card-header">
+                                    <h3>Vehicle &amp; Owner Details</h3>
+                                </div>
+                                <div id="historyVehicleDetails" class="detail-grid"></div>
+                            </div>
+
+                            <div class="card expenditure-card">
+                                <div class="card-header">
+                                    <h3>Expenditure Summary</h3>
+                                </div>
+                                <div class="expenditure-stats">
+                                    <div>
+                                        <span class="stat-label">Total Services</span>
+                                        <strong id="historyTotalServices" class="stat-value">0</strong>
+                                    </div>
+                                    <div>
+                                        <span class="stat-label">Total Service Expenditure</span>
+                                        <strong id="historyTotalCost" class="stat-value">₹0.00</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h3>Service Records</h3>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Service ID</th>
+                                            <th>Date</th>
+                                            <th>Service Type</th>
+                                            <th>Description</th>
+                                            <th>Mechanic</th>
+                                            <th class="text-right">Cost</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="historyServicesBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- ==================== VEHICLE MODAL ==================== -->
+    <div id="vehicleModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="vehicleModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="vehicleModalTitle">Add Vehicle</h3>
+                <button class="modal-close" data-close-modal="vehicleModal" aria-label="Close">&times;</button>
+            </div>
+            <form id="vehicleForm" novalidate>
+                <input type="hidden" id="vehicleIdInput">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="vehicleOwnerInput">Owner Name <span class="required">*</span></label>
+                        <input type="text" id="vehicleOwnerInput" required maxlength="100" placeholder="e.g., Aarav Sharma">
+                    </div>
+                    <div class="form-group">
+                        <label for="vehicleRegInput">Registration Number <span class="required">*</span></label>
+                        <input type="text" id="vehicleRegInput" required maxlength="30" placeholder="e.g., KA01AB1234">
+                    </div>
+                    <div class="form-group">
+                        <label for="vehicleTypeInput">Vehicle Type <span class="required">*</span></label>
+                        <select id="vehicleTypeInput" required>
+                            <option value="">Select type</option>
+                            <option value="Car">Car</option>
+                            <option value="SUV">SUV</option>
+                            <option value="Bike">Bike</option>
+                            <option value="Truck">Truck</option>
+                            <option value="Van">Van</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="vehicleModelInput">Model <span class="required">*</span></label>
+                        <input type="text" id="vehicleModelInput" required maxlength="100" placeholder="e.g., Honda City">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="vehiclePhoneInput">Phone Number <span class="required">*</span></label>
+                        <input type="tel" id="vehiclePhoneInput" required maxlength="20" placeholder="e.g., 9876543210">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" data-close-modal="vehicleModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="vehicleSubmitBtn">Save Vehicle</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== SERVICE MODAL ==================== -->
+    <div id="serviceModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="serviceModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="serviceModalTitle">Add Service Record</h3>
+                <button class="modal-close" data-close-modal="serviceModal" aria-label="Close">&times;</button>
+            </div>
+            <form id="serviceForm" novalidate>
+                <input type="hidden" id="serviceIdInput">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="serviceVehicleInput">Vehicle <span class="required">*</span></label>
+                        <select id="serviceVehicleInput" required>
+                            <option value="">Select vehicle</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="serviceMechanicInput">Mechanic <span class="required">*</span></label>
+                        <select id="serviceMechanicInput" required>
+                            <option value="">Select mechanic</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="serviceDateInput">Service Date <span class="required">*</span></label>
+                        <input type="date" id="serviceDateInput" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="serviceTypeInput">Service Type <span class="required">*</span></label>
+                        <select id="serviceTypeInput" required>
+                            <option value="">Select service type</option>
+                            <option value="Periodic Maintenance">Periodic Maintenance</option>
+                            <option value="Brake Service">Brake Service</option>
+                            <option value="AC Repair">AC Repair</option>
+                            <option value="Engine Tune-up">Engine Tune-up</option>
+                            <option value="Electrical Diagnostics">Electrical Diagnostics</option>
+                            <option value="Wheel Alignment">Wheel Alignment</option>
+                            <option value="Full Overhaul">Full Overhaul</option>
+                            <option value="Body & Paint">Body &amp; Paint</option>
+                        </select>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="serviceCostInput">Service Cost (₹) <span class="required">*</span></label>
+                        <input type="number" id="serviceCostInput" required min="0" step="0.01" placeholder="e.g., 2500.00">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="serviceDescInput">Description <span class="required">*</span></label>
+                        <textarea id="serviceDescInput" rows="3" required placeholder="Describe work performed, parts replaced, etc."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" data-close-modal="serviceModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="serviceSubmitBtn">Save Service</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MECHANIC MODAL ==================== -->
+    <div id="mechanicModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="mechanicModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="mechanicModalTitle">Add Mechanic</h3>
+                <button class="modal-close" data-close-modal="mechanicModal" aria-label="Close">&times;</button>
+            </div>
+            <form id="mechanicForm" novalidate>
+                <input type="hidden" id="mechanicIdInput">
+                <div class="form-grid">
+                    <div class="form-group full-width">
+                        <label for="mechanicNameInput">Mechanic Name <span class="required">*</span></label>
+                        <input type="text" id="mechanicNameInput" required maxlength="100" placeholder="e.g., Rajesh Kumar">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="mechanicSpecInput">Specialization <span class="required">*</span></label>
+                        <input type="text" id="mechanicSpecInput" required maxlength="100" placeholder="e.g., Engine & Transmission">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="mechanicPhoneInput">Phone Number <span class="required">*</span></label>
+                        <input type="tel" id="mechanicPhoneInput" required maxlength="20" placeholder="e.g., 9123456780">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" data-close-modal="mechanicModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="mechanicSubmitBtn">Save Mechanic</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== DELETE CONFIRMATION MODAL ==================== -->
+    <div id="confirmModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+        <div class="modal-content modal-sm">
+            <div class="modal-header">
+                <h3 id="confirmModalTitle">Confirm Deletion</h3>
+                <button class="modal-close" data-close-modal="confirmModal" aria-label="Close">&times;</button>
+            </div>
+            <div class="confirm-body">
+                <p id="confirmMessage">Are you sure you want to delete this record?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" data-close-modal="confirmModal">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirmDeleteBtn">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

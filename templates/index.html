@@ -77,12 +77,31 @@
                     </svg>
                     <span>Analytics</span>
                 </button>
+                <button class="nav-item" data-section="notes">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                    </svg>
+                    <span>Service Notes</span>
+                </button>
+                <button class="nav-item" data-section="activity">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                    </svg>
+                    <span>Activity History</span>
+                </button>
             </nav>
 
             <div class="sidebar-footer">
                 <div id="dbStatusBadge" class="db-status connecting">
                     <span class="status-dot"></span>
                     <span class="status-text">Checking MySQL...</span>
+                </div>
+                <div id="mongoStatusBadge" class="db-status connecting" style="margin-top: 8px;">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Checking MongoDB...</span>
                 </div>
             </div>
         </aside>
@@ -448,7 +467,97 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- ==================== SERVICE NOTES SECTION (MONGODB) ==================== -->
+                <section id="section-notes" class="view-section">
+                    <div id="notesMongoNotice" class="mongo-notice hidden"></div>
+                    <div class="card">
+                        <div class="toolbar">
+                            <div class="toolbar-filters">
+                                <select id="noteServiceFilter" class="filter-select">
+                                    <option value="">All Service Records</option>
+                                </select>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                                    <input type="text" id="noteRegFilter" placeholder="Filter by registration number...">
+                                </div>
+                            </div>
+                            <button id="addNoteBtn" class="btn btn-primary">+ Add Service Note</button>
+                        </div>
+
+                        <div id="serviceNotesList" class="notes-grid"></div>
+                    </div>
+                </section>
+
+                <!-- ==================== ACTIVITY HISTORY SECTION (MONGODB) ==================== -->
+                <section id="section-activity" class="view-section">
+                    <div id="activityMongoNotice" class="mongo-notice hidden"></div>
+                    <div class="card">
+                        <div class="toolbar">
+                            <div class="toolbar-filters">
+                                <select id="activityTypeFilter" class="filter-select">
+                                    <option value="">All Activity Types</option>
+                                    <option value="vehicle">Vehicles</option>
+                                    <option value="service">Services</option>
+                                    <option value="service_note">Service Notes</option>
+                                </select>
+                            </div>
+                            <button id="refreshActivityBtn" class="btn btn-outline">Refresh</button>
+                        </div>
+
+                        <div id="activityTimeline" class="service-timeline"></div>
+                    </div>
+                </section>
             </main>
+        </div>
+    </div>
+
+    <!-- ==================== SERVICE NOTE MODAL (MONGODB) ==================== -->
+    <div id="noteModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="noteModalTitle">Add Service Note</h3>
+                <button class="modal-close" data-close-modal="noteModal" aria-label="Close">&times;</button>
+            </div>
+            <form id="noteForm" novalidate>
+                <input type="hidden" id="noteIdInput">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="noteServiceInput">Service Record <span class="required">*</span></label>
+                        <select id="noteServiceInput" required>
+                            <option value="">Select service record</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="noteVehicleRegDisplay">Vehicle Registration</label>
+                        <input type="text" id="noteVehicleRegDisplay" readonly placeholder="Auto-filled from service">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="noteComplaintInput">Complaint <span class="required">*</span></label>
+                        <textarea id="noteComplaintInput" rows="2" required placeholder="Customer complaint or reported symptom..."></textarea>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="noteDiagnosisInput">Diagnosis <span class="required">*</span></label>
+                        <textarea id="noteDiagnosisInput" rows="2" required placeholder="Technician inspection findings..."></textarea>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="noteWorkInput">Work Performed <span class="required">*</span></label>
+                        <textarea id="noteWorkInput" rows="2" required placeholder="Repairs or maintenance completed..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="notePartsInput">Parts Replaced</label>
+                        <input type="text" id="notePartsInput" placeholder="e.g., Brake pads, oil filter">
+                    </div>
+                    <div class="form-group">
+                        <label for="noteObsInput">Additional Observations</label>
+                        <input type="text" id="noteObsInput" placeholder="Optional follow-up notes">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" data-close-modal="noteModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="noteSubmitBtn">Save Note</button>
+                </div>
+            </form>
         </div>
     </div>
 

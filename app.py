@@ -1,15 +1,20 @@
 """VehicleCare - Vehicle Service Record Management System (Flask Backend)."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 import os
 import re
 
+from bson import ObjectId
+from bson.errors import InvalidId
 from flask import Flask, jsonify, render_template, request
 import mysql.connector
 from mysql.connector import errorcode
+from pymongo import DESCENDING
+from pymongo.errors import PyMongoError
 
 from db import get_connection, get_db_config
+from mongo_db import check_mongo_health, get_mongo_db, log_activity
 
 app = Flask(__name__)
 
@@ -134,6 +139,73 @@ def db_error_response(err, fallback_message="A database error occurred."):
     return jsonify({"error": f"{fallback_message} ({err.msg})"}), 500
 
 
+def serialize_mongo_doc(doc):
+    """Convert MongoDB ObjectId fields into JSON-safe strings."""
+    if not doc:
+        return doc
+    result = dict(doc)
+    if "_id" in result:
+        result["_id"] = str(result["_id"])
+    return result
+
+
+def validate_service_note_payload(data, require_service_id=True):
+    """Validate Service Note form payload. Returns (cleaned, error_message)."""
+    service_id = None
+    if require_service_id:
+        try:
+            service_id = int(data.get("service_id"))
+        except (TypeError, ValueError):
+            return None, "Valid service ID is required."
+
+    complaint = (data.get("complaint") or "").strip()
+    diagnosis = (data.get("diagnosis") or "").strip()
+    work_performed = (data.get("work_performed") or "").strip()
+    parts_replaced = (data.get("parts_replaced") or "").strip()
+    additional_observations = (data.get("additional_observations") or "").strip()
+
+    if not complaint:
+        return None, "Complaint description is required."
+    if not diagnosis:
+        return None, "Diagnosis is required."
+    if not work_performed:
+        return None, "Work performed is required."
+
+    cleaned = {
+        "complaint": complaint,
+        "diagnosis": diagnosis,
+        "work_performed": work_performed,
+        "parts_replaced": parts_replaced,
+        "additional_observations": additional_observations,
+    }
+    if require_service_id:
+        cleaned["service_id"] = service_id
+    return cleaned, None
+
+
+def lookup_sql_service(service_id):
+    """Verify a service record exists in MySQL and return its summary dict, or None."""
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT s.service_id, s.service_type, s.service_date, v.registration_number
+            FROM services s
+            JOIN vehicles v ON s.vehicle_id = v.vehicle_id
+            WHERE s.service_id = %s
+            """,
+            (service_id,),
+        )
+        row = serialize_row(cursor.fetchone())
+        cursor.close()
+        return row
+    finally:
+        if conn and conn.is_connected():
+            conn.close()
+
+
 # ----------------------------------------------------------------------------
 # Pages & Health Check
 # ----------------------------------------------------------------------------
@@ -145,7 +217,8 @@ def index():
 
 @app.route("/api/health", methods=["GET"])
 def health_check():
-    """Verify MySQL connectivity."""
+    """Verify MySQL and MongoDB connectivity."""
+    mongo_status = check_mongo_health()
     conn = None
     try:
         conn = get_connection()
@@ -153,9 +226,13 @@ def health_check():
         cursor.execute("SELECT 1")
         cursor.fetchone()
         cursor.close()
-        return jsonify({"status": "connected", "database": get_db_config()["database"]})
+        return jsonify({
+            "status": "connected",
+            "database": get_db_config()["database"],
+            "mongodb": mongo_status,
+        })
     except mysql.connector.Error as err:
-        return jsonify({"status": "error", "error": err.msg}), 500
+        return jsonify({"status": "error", "error": err.msg, "mongodb": mongo_status}), 500
     finally:
         if conn and conn.is_connected():
             conn.close()
@@ -348,7 +425,17 @@ def create_vehicle():
         cursor.execute("SELECT * FROM vehicles WHERE vehicle_id = %s", (new_id,))
         created = serialize_row(cursor.fetchone())
         cursor.close()
-        return jsonify({"message": "Vehicle registered successfully.", "vehicle": created}), 201
+        _, warning = log_activity(
+            "Vehicle added",
+            "vehicle",
+            new_id,
+            f"Registered {created['model']} ({created['registration_number']}) for {created['owner_name']}.",
+            created["registration_number"],
+        )
+        res = {"message": "Vehicle registered successfully.", "vehicle": created}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res), 201
     except mysql.connector.IntegrityError as err:
         if err.errno == errorcode.ER_DUP_ENTRY:
             return jsonify({
@@ -400,7 +487,17 @@ def update_vehicle(vehicle_id):
         cursor.execute("SELECT * FROM vehicles WHERE vehicle_id = %s", (vehicle_id,))
         updated = serialize_row(cursor.fetchone())
         cursor.close()
-        return jsonify({"message": "Vehicle updated successfully.", "vehicle": updated})
+        _, warning = log_activity(
+            "Vehicle updated",
+            "vehicle",
+            vehicle_id,
+            f"Updated {updated['model']} ({updated['registration_number']}) for {updated['owner_name']}.",
+            updated["registration_number"],
+        )
+        res = {"message": "Vehicle updated successfully.", "vehicle": updated}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res)
     except mysql.connector.IntegrityError as err:
         if err.errno == errorcode.ER_DUP_ENTRY:
             return jsonify({
@@ -420,14 +517,26 @@ def delete_vehicle(vehicle_id):
     conn = None
     try:
         conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM vehicles WHERE vehicle_id = %s", (vehicle_id,))
-        if cursor.rowcount == 0:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT registration_number, model FROM vehicles WHERE vehicle_id = %s", (vehicle_id,))
+        existing = cursor.fetchone()
+        if not existing:
             cursor.close()
             return jsonify({"error": "Vehicle not found."}), 404
+        cursor.execute("DELETE FROM vehicles WHERE vehicle_id = %s", (vehicle_id,))
         conn.commit()
         cursor.close()
-        return jsonify({"message": "Vehicle deleted successfully."})
+        _, warning = log_activity(
+            "Vehicle deleted",
+            "vehicle",
+            vehicle_id,
+            f"Deleted vehicle {existing['model']} ({existing['registration_number']}).",
+            existing["registration_number"],
+        )
+        res = {"message": "Vehicle deleted successfully."}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res)
     except mysql.connector.IntegrityError as err:
         if err.errno == errorcode.ER_ROW_IS_REFERENCED_2:
             return jsonify({
@@ -683,8 +792,21 @@ def create_service():
         new_id = cursor.lastrowid
         cursor.execute("SELECT * FROM services WHERE service_id = %s", (new_id,))
         created = serialize_row(cursor.fetchone())
+        cursor.execute("SELECT registration_number FROM vehicles WHERE vehicle_id = %s", (cleaned["vehicle_id"],))
+        veh_row = cursor.fetchone()
+        reg_no = veh_row["registration_number"] if veh_row else None
         cursor.close()
-        return jsonify({"message": "Service record added successfully.", "service": created}), 201
+        _, warning = log_activity(
+            "Service created",
+            "service",
+            new_id,
+            f"Logged {cleaned['service_type']} (₹{cleaned['service_cost']:.2f}) on {cleaned['service_date']}.",
+            reg_no,
+        )
+        res = {"message": "Service record added successfully.", "service": created}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res), 201
     except mysql.connector.IntegrityError as err:
         if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
             return jsonify({"error": "Selected vehicle or mechanic does not exist."}), 400
@@ -735,8 +857,21 @@ def update_service(service_id):
         conn.commit()
         cursor.execute("SELECT * FROM services WHERE service_id = %s", (service_id,))
         updated = serialize_row(cursor.fetchone())
+        cursor.execute("SELECT registration_number FROM vehicles WHERE vehicle_id = %s", (cleaned["vehicle_id"],))
+        veh_row = cursor.fetchone()
+        reg_no = veh_row["registration_number"] if veh_row else None
         cursor.close()
-        return jsonify({"message": "Service record updated successfully.", "service": updated})
+        _, warning = log_activity(
+            "Service updated",
+            "service",
+            service_id,
+            f"Updated service #{service_id}: {cleaned['service_type']} (₹{cleaned['service_cost']:.2f}).",
+            reg_no,
+        )
+        res = {"message": "Service record updated successfully.", "service": updated}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res)
     except mysql.connector.IntegrityError as err:
         if err.errno == errorcode.ER_NO_REFERENCED_ROW_2:
             return jsonify({"error": "Selected vehicle or mechanic does not exist."}), 400
@@ -754,14 +889,34 @@ def delete_service(service_id):
     conn = None
     try:
         conn = get_connection()
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM services WHERE service_id = %s", (service_id,))
-        if cursor.rowcount == 0:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT s.service_type, v.registration_number
+            FROM services s
+            JOIN vehicles v ON s.vehicle_id = v.vehicle_id
+            WHERE s.service_id = %s
+            """,
+            (service_id,),
+        )
+        existing = cursor.fetchone()
+        if not existing:
             cursor.close()
             return jsonify({"error": "Service record not found."}), 404
+        cursor.execute("DELETE FROM services WHERE service_id = %s", (service_id,))
         conn.commit()
         cursor.close()
-        return jsonify({"message": "Service record deleted successfully."})
+        _, warning = log_activity(
+            "Service deleted",
+            "service",
+            service_id,
+            f"Deleted service #{service_id} ({existing['service_type']}).",
+            existing["registration_number"],
+        )
+        res = {"message": "Service record deleted successfully."}
+        if warning:
+            res["warning"] = warning
+        return jsonify(res)
     except mysql.connector.Error as err:
         return db_error_response(err, "Failed to delete service record")
     finally:
@@ -842,6 +997,209 @@ def get_vehicle_history():
     finally:
         if conn and conn.is_connected():
             conn.close()
+
+
+# ----------------------------------------------------------------------------
+# Service Notes (MongoDB)
+# ----------------------------------------------------------------------------
+@app.route("/api/service-notes", methods=["GET"])
+def list_service_notes():
+    """List service notes with optional service_id or registration_number filter."""
+    db, error, status = get_mongo_db()
+    if error:
+        return jsonify({"error": error}), status
+
+    query = {}
+    service_id_raw = (request.args.get("service_id") or "").strip()
+    reg_raw = (request.args.get("registration_number") or "").strip()
+
+    if service_id_raw:
+        try:
+            query["service_id"] = int(service_id_raw)
+        except ValueError:
+            return jsonify({"error": "Invalid service_id filter."}), 400
+
+    if reg_raw:
+        reg_clean = re.sub(r"\s+", "", reg_raw).upper()
+        query["vehicle_registration_number"] = reg_clean
+
+    try:
+        docs = list(db["service_notes"].find(query).sort("created_at", DESCENDING).limit(100))
+        return jsonify({"notes": [serialize_mongo_doc(d) for d in docs]})
+    except PyMongoError:
+        return jsonify({"error": "Failed to fetch service notes from MongoDB."}), 503
+
+
+@app.route("/api/service-notes/<int:service_id>", methods=["GET"])
+def get_notes_for_service(service_id):
+    """Retrieve all MongoDB service notes for a specific SQL service_id."""
+    db, error, status = get_mongo_db()
+    if error:
+        return jsonify({"error": error}), status
+
+    try:
+        docs = list(
+            db["service_notes"]
+            .find({"service_id": service_id})
+            .sort("created_at", DESCENDING)
+        )
+        return jsonify({"notes": [serialize_mongo_doc(d) for d in docs]})
+    except PyMongoError:
+        return jsonify({"error": "Failed to fetch service notes from MongoDB."}), 503
+
+
+@app.route("/api/service-notes", methods=["POST"])
+def create_service_note():
+    """Create a new MongoDB service note linked to an existing MySQL service record."""
+    data = request.get_json(silent=True) or {}
+    cleaned, error = validate_service_note_payload(data, require_service_id=True)
+    if error:
+        return jsonify({"error": error}), 400
+
+    try:
+        sql_service = lookup_sql_service(cleaned["service_id"])
+    except mysql.connector.Error as err:
+        return db_error_response(err, "Failed to verify service record in MySQL")
+
+    if not sql_service:
+        return jsonify({"error": f"Service record #{cleaned['service_id']} was not found in MySQL."}), 404
+
+    db, mongo_err, status = get_mongo_db()
+    if mongo_err:
+        return jsonify({"error": mongo_err}), status
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "service_id": cleaned["service_id"],
+        "vehicle_registration_number": sql_service["registration_number"],
+        "complaint": cleaned["complaint"],
+        "diagnosis": cleaned["diagnosis"],
+        "work_performed": cleaned["work_performed"],
+        "parts_replaced": cleaned["parts_replaced"],
+        "additional_observations": cleaned["additional_observations"],
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+
+    try:
+        result = db["service_notes"].insert_one(doc)
+        doc["_id"] = str(result.inserted_id)
+        log_activity(
+            "Service note added",
+            "service_note",
+            doc["_id"],
+            f"Added service note for Service #{cleaned['service_id']} ({sql_service['registration_number']}).",
+            sql_service["registration_number"],
+        )
+        return jsonify({"message": "Note saved successfully.", "note": doc}), 201
+    except PyMongoError:
+        return jsonify({"error": "Failed to save service note to MongoDB."}), 503
+
+
+@app.route("/api/service-notes/<note_id>", methods=["PUT"])
+def update_service_note(note_id):
+    """Update an existing MongoDB service note."""
+    try:
+        oid = ObjectId(note_id)
+    except InvalidId:
+        return jsonify({"error": "Invalid note ID."}), 400
+
+    data = request.get_json(silent=True) or {}
+    cleaned, error = validate_service_note_payload(data, require_service_id=False)
+    if error:
+        return jsonify({"error": error}), 400
+
+    db, mongo_err, status = get_mongo_db()
+    if mongo_err:
+        return jsonify({"error": mongo_err}), status
+
+    try:
+        existing = db["service_notes"].find_one({"_id": oid})
+        if not existing:
+            return jsonify({"error": "Service note not found."}), 404
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        update_fields = {
+            "complaint": cleaned["complaint"],
+            "diagnosis": cleaned["diagnosis"],
+            "work_performed": cleaned["work_performed"],
+            "parts_replaced": cleaned["parts_replaced"],
+            "additional_observations": cleaned["additional_observations"],
+            "updated_at": now_iso,
+        }
+        db["service_notes"].update_one({"_id": oid}, {"$set": update_fields})
+        updated = db["service_notes"].find_one({"_id": oid})
+        log_activity(
+            "Service note updated",
+            "service_note",
+            note_id,
+            f"Updated service note for Service #{existing['service_id']} ({existing.get('vehicle_registration_number')}).",
+            existing.get("vehicle_registration_number"),
+        )
+        return jsonify({"message": "Note updated successfully.", "note": serialize_mongo_doc(updated)})
+    except PyMongoError:
+        return jsonify({"error": "Failed to update service note in MongoDB."}), 503
+
+
+@app.route("/api/service-notes/<note_id>", methods=["DELETE"])
+def delete_service_note(note_id):
+    """Delete an existing MongoDB service note."""
+    try:
+        oid = ObjectId(note_id)
+    except InvalidId:
+        return jsonify({"error": "Invalid note ID."}), 400
+
+    db, mongo_err, status = get_mongo_db()
+    if mongo_err:
+        return jsonify({"error": mongo_err}), status
+
+    try:
+        existing = db["service_notes"].find_one({"_id": oid})
+        if not existing:
+            return jsonify({"error": "Service note not found."}), 404
+
+        db["service_notes"].delete_one({"_id": oid})
+        log_activity(
+            "Service note deleted",
+            "service_note",
+            note_id,
+            f"Deleted service note for Service #{existing['service_id']} ({existing.get('vehicle_registration_number')}).",
+            existing.get("vehicle_registration_number"),
+        )
+        return jsonify({"message": "Note deleted successfully."})
+    except PyMongoError:
+        return jsonify({"error": "Failed to delete service note from MongoDB."}), 503
+
+
+# ----------------------------------------------------------------------------
+# Activity History (MongoDB, Append-Only)
+# ----------------------------------------------------------------------------
+@app.route("/api/activity-logs", methods=["GET"])
+def list_activity_logs():
+    """Retrieve recent append-only activity logs from MongoDB with optional filtering."""
+    db, mongo_err, status = get_mongo_db()
+    if mongo_err:
+        return jsonify({"error": mongo_err}), status
+
+    entity_type = (request.args.get("type") or request.args.get("entity_type") or "").strip().lower()
+    allowed_types = {"vehicle", "service", "service_note"}
+    query = {}
+    if entity_type:
+        if entity_type not in allowed_types:
+            return jsonify({"error": "Invalid activity type filter."}), 400
+        query["entity_type"] = entity_type
+
+    try:
+        limit = int(request.args.get("limit", "50"))
+        limit = max(1, min(limit, 200))
+    except ValueError:
+        limit = 50
+
+    try:
+        docs = list(db["activity_logs"].find(query).sort("timestamp", DESCENDING).limit(limit))
+        return jsonify({"activities": [serialize_mongo_doc(d) for d in docs]})
+    except PyMongoError:
+        return jsonify({"error": "Failed to fetch activity logs from MongoDB."}), 503
 
 
 if __name__ == "__main__":

@@ -28,6 +28,14 @@ const SECTION_META = {
         title: "Workshop Analytics",
         subtitle: "Monthly revenue, service activity, and mechanic workload from MySQL",
     },
+    notes: {
+        title: "Service Notes",
+        subtitle: "Detailed diagnostic & repair notes stored in MongoDB Atlas",
+    },
+    activity: {
+        title: "Activity History",
+        subtitle: "Append-only workshop audit timeline stored in MongoDB Atlas",
+    },
 };
 
 const state = {
@@ -36,6 +44,8 @@ const state = {
     vehicles: [],
     mechanics: [],
     services: [],
+    serviceNotes: [],
+    activityLogs: [],
     dashboardData: null,
     pendingDeleteAction: null,
 };
@@ -249,6 +259,24 @@ function switchSection(section) {
     if (section === "mechanics") loadMechanics();
     if (section === "history") loadHistoryQuickPicks();
     if (section === "analytics") loadAnalytics();
+    if (section === "notes") loadServiceNotesView();
+    if (section === "activity") loadActivityLogs();
+}
+
+function updateMongoBadge(mongoInfo) {
+    const badge = document.getElementById("mongoStatusBadge");
+    if (!badge) return;
+    const text = badge.querySelector(".status-text");
+    if (!mongoInfo || mongoInfo.status === "not_configured") {
+        badge.className = "db-status";
+        text.textContent = "MongoDB: Not Configured";
+    } else if (mongoInfo.status === "connected") {
+        badge.className = "db-status connected";
+        text.textContent = `MongoDB: ${mongoInfo.database}`;
+    } else {
+        badge.className = "db-status error";
+        text.textContent = "MongoDB: Unavailable";
+    }
 }
 
 async function checkHealth() {
@@ -258,9 +286,11 @@ async function checkHealth() {
         const res = await apiRequest("/api/health");
         badge.className = "db-status connected";
         text.textContent = `MySQL: ${res.database}`;
+        updateMongoBadge(res.mongodb);
     } catch (err) {
         badge.className = "db-status error";
         text.textContent = "MySQL Disconnected";
+        updateMongoBadge(null);
     }
 }
 
@@ -958,6 +988,259 @@ document.addEventListener("DOMContentLoaded", () => {
         searchVehicleHistory(reg);
     });
 
+    // Service Notes (MongoDB)
+    document.getElementById("addNoteBtn").addEventListener("click", openAddNoteModal);
+    document.getElementById("noteForm").addEventListener("submit", handleNoteSubmit);
+    document.getElementById("noteServiceFilter").addEventListener("change", loadServiceNotes);
+    document.getElementById("noteRegFilter").addEventListener("input", loadServiceNotes);
+    document.getElementById("noteServiceInput").addEventListener("change", syncNoteVehicleReg);
+
+    // Activity History (MongoDB)
+    document.getElementById("activityTypeFilter").addEventListener("change", loadActivityLogs);
+    document.getElementById("refreshActivityBtn").addEventListener("click", loadActivityLogs);
+
     checkHealth();
     loadDashboard();
 });
+
+// --------------------------------------------------------------------------
+// Service Notes (MongoDB)
+// --------------------------------------------------------------------------
+function showMongoNotice(elementId, message) {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    if (message) {
+        el.textContent = message;
+        el.classList.remove("hidden");
+    } else {
+        el.textContent = "";
+        el.classList.add("hidden");
+    }
+}
+
+async function populateNoteServiceOptions() {
+    const data = await apiRequest("/api/services");
+    state.services = data.services || [];
+
+    const optionsHtml = state.services
+        .map(
+            (s) =>
+                `<option value="${s.service_id}" data-reg="${escapeHtml(s.registration_number)}">#${s.service_id} — ${escapeHtml(s.registration_number)} (${escapeHtml(s.service_type)} · ${escapeHtml(s.service_date)})</option>`
+        )
+        .join("");
+
+    const filterSel = document.getElementById("noteServiceFilter");
+    const currentFilter = filterSel.value;
+    filterSel.innerHTML = '<option value="">All Service Records</option>' + optionsHtml;
+    filterSel.value = currentFilter;
+
+    const modalSel = document.getElementById("noteServiceInput");
+    modalSel.innerHTML = '<option value="">Select service record</option>' + optionsHtml;
+}
+
+function syncNoteVehicleReg() {
+    const sel = document.getElementById("noteServiceInput");
+    const opt = sel.options[sel.selectedIndex];
+    document.getElementById("noteVehicleRegDisplay").value = opt?.dataset?.reg || "";
+}
+
+async function loadServiceNotesView() {
+    try {
+        await populateNoteServiceOptions();
+        await loadServiceNotes();
+    } catch (err) {
+        showToast(err.message, "error");
+    }
+}
+
+async function loadServiceNotes() {
+    const listEl = document.getElementById("serviceNotesList");
+    const serviceId = document.getElementById("noteServiceFilter").value;
+    const reg = document.getElementById("noteRegFilter").value.trim();
+    const params = new URLSearchParams();
+    if (serviceId) params.set("service_id", serviceId);
+    if (reg) params.set("registration_number", reg);
+
+    listEl.innerHTML = '<div class="chart-empty" style="grid-column: 1/-1;">Loading service notes...</div>';
+    try {
+        const data = await apiRequest(`/api/service-notes?${params.toString()}`);
+        showMongoNotice("notesMongoNotice", "");
+        state.serviceNotes = data.notes || [];
+        renderServiceNotes();
+    } catch (err) {
+        state.serviceNotes = [];
+        showMongoNotice("notesMongoNotice", err.message);
+        listEl.innerHTML = '<div class="chart-empty" style="grid-column: 1/-1;">Service notes are unavailable until MongoDB is connected.</div>';
+    }
+}
+
+function renderServiceNotes() {
+    const listEl = document.getElementById("serviceNotesList");
+    if (!state.serviceNotes.length) {
+        listEl.innerHTML = '<div class="chart-empty" style="grid-column: 1/-1;">No service notes found. Click "+ Add Service Note" to create one.</div>';
+        return;
+    }
+
+    listEl.innerHTML = state.serviceNotes
+        .map(
+            (n) => `
+        <article class="note-card">
+            <div class="note-card-head">
+                <div>
+                    <span class="reg-pill">${escapeHtml(n.vehicle_registration_number)}</span>
+                    <span class="badge" style="margin-left: 6px;">Service #${n.service_id}</span>
+                </div>
+                <div class="action-btns">
+                    <button class="btn btn-outline btn-sm" onclick="editServiceNote('${escapeHtml(n._id)}')">Edit</button>
+                    <button class="btn btn-danger btn-sm" onclick="confirmDeleteServiceNote('${escapeHtml(n._id)}')">Delete</button>
+                </div>
+            </div>
+            <div class="note-fields">
+                <div class="note-field full"><span>Complaint</span><p>${escapeHtml(n.complaint)}</p></div>
+                <div class="note-field full"><span>Diagnosis</span><p>${escapeHtml(n.diagnosis)}</p></div>
+                <div class="note-field full"><span>Work Performed</span><p>${escapeHtml(n.work_performed)}</p></div>
+                <div class="note-field"><span>Parts Replaced</span><p>${escapeHtml(n.parts_replaced || "—")}</p></div>
+                <div class="note-field"><span>Observations</span><p>${escapeHtml(n.additional_observations || "—")}</p></div>
+            </div>
+            <div class="note-card-foot">
+                <span>Created: ${escapeHtml((n.created_at || "").slice(0, 19).replace("T", " "))}</span>
+                <span>Updated: ${escapeHtml((n.updated_at || "").slice(0, 19).replace("T", " "))}</span>
+            </div>
+        </article>`
+        )
+        .join("");
+}
+
+async function openAddNoteModal() {
+    try {
+        await populateNoteServiceOptions();
+        document.getElementById("noteModalTitle").textContent = "Add Service Note";
+        document.getElementById("noteForm").reset();
+        document.getElementById("noteIdInput").value = "";
+        document.getElementById("noteServiceInput").disabled = false;
+        document.getElementById("noteVehicleRegDisplay").value = "";
+        openModal("noteModal");
+    } catch (err) {
+        showToast(err.message, "error");
+    }
+}
+
+window.editServiceNote = async function (noteId) {
+    const n = state.serviceNotes.find((item) => item._id === noteId);
+    if (!n) return;
+    await populateNoteServiceOptions();
+    document.getElementById("noteModalTitle").textContent = `Edit Note (Service #${n.service_id})`;
+    document.getElementById("noteIdInput").value = n._id;
+    document.getElementById("noteServiceInput").value = String(n.service_id);
+    document.getElementById("noteServiceInput").disabled = true;
+    document.getElementById("noteVehicleRegDisplay").value = n.vehicle_registration_number || "";
+    document.getElementById("noteComplaintInput").value = n.complaint || "";
+    document.getElementById("noteDiagnosisInput").value = n.diagnosis || "";
+    document.getElementById("noteWorkInput").value = n.work_performed || "";
+    document.getElementById("notePartsInput").value = n.parts_replaced || "";
+    document.getElementById("noteObsInput").value = n.additional_observations || "";
+    openModal("noteModal");
+};
+
+window.confirmDeleteServiceNote = function (noteId) {
+    showDeleteConfirm(
+        "Are you sure you want to delete this service note?",
+        async () => {
+            await apiRequest(`/api/service-notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
+            showToast("Note deleted successfully.");
+            await loadServiceNotes();
+        }
+    );
+};
+
+async function handleNoteSubmit(event) {
+    event.preventDefault();
+    const noteId = document.getElementById("noteIdInput").value;
+    const payload = {
+        service_id: document.getElementById("noteServiceInput").value,
+        complaint: document.getElementById("noteComplaintInput").value.trim(),
+        diagnosis: document.getElementById("noteDiagnosisInput").value.trim(),
+        work_performed: document.getElementById("noteWorkInput").value.trim(),
+        parts_replaced: document.getElementById("notePartsInput").value.trim(),
+        additional_observations: document.getElementById("noteObsInput").value.trim(),
+    };
+
+    if ((!noteId && !payload.service_id) || !payload.complaint || !payload.diagnosis || !payload.work_performed) {
+        showToast("Please complete service selection, complaint, diagnosis, and work performed.", "error");
+        return;
+    }
+
+    try {
+        if (noteId) {
+            const res = await apiRequest(`/api/service-notes/${encodeURIComponent(noteId)}`, {
+                method: "PUT",
+                body: JSON.stringify(payload),
+            });
+            showToast(res.message);
+        } else {
+            const res = await apiRequest("/api/service-notes", {
+                method: "POST",
+                body: JSON.stringify(payload),
+            });
+            showToast(res.message);
+        }
+        closeModal("noteModal");
+        await loadServiceNotes();
+    } catch (err) {
+        showToast(err.message, "error");
+    }
+}
+
+// --------------------------------------------------------------------------
+// Activity History (MongoDB, Append-Only)
+// --------------------------------------------------------------------------
+async function loadActivityLogs() {
+    const timeline = document.getElementById("activityTimeline");
+    const entityType = document.getElementById("activityTypeFilter").value;
+    const params = new URLSearchParams({ limit: "50" });
+    if (entityType) params.set("type", entityType);
+
+    timeline.innerHTML = '<div class="chart-empty">Loading activity history...</div>';
+    try {
+        const data = await apiRequest(`/api/activity-logs?${params.toString()}`);
+        showMongoNotice("activityMongoNotice", "");
+        state.activityLogs = data.activities || [];
+        renderActivityTimeline();
+    } catch (err) {
+        state.activityLogs = [];
+        showMongoNotice("activityMongoNotice", err.message);
+        timeline.innerHTML = '<div class="chart-empty">Activity history is unavailable until MongoDB is connected.</div>';
+    }
+}
+
+function renderActivityTimeline() {
+    const timeline = document.getElementById("activityTimeline");
+    if (!state.activityLogs.length) {
+        timeline.innerHTML = '<div class="chart-empty">No activity logs recorded yet.</div>';
+        return;
+    }
+
+    timeline.innerHTML = state.activityLogs
+        .map((a) => {
+            const ts = (a.timestamp || "").slice(0, 19).replace("T", " ");
+            const regBadge = a.vehicle_registration_number
+                ? `<span class="reg-pill">${escapeHtml(a.vehicle_registration_number)}</span>`
+                : "";
+            return `
+            <div class="timeline-item">
+                <div class="timeline-head">
+                    <div>
+                        <span class="badge">${escapeHtml(a.action)}</span>
+                        <span class="timeline-date" style="margin-left: 8px;">${escapeHtml(a.entity_type)}</span>
+                    </div>
+                    <span class="timeline-date">${escapeHtml(ts)} UTC</span>
+                </div>
+                <p class="timeline-desc">${escapeHtml(a.description)}</p>
+                <div class="timeline-meta">
+                    ${regBadge}
+                    <span><strong>Entity ID:</strong> #${escapeHtml(a.entity_id)}</span>
+                </div>
+            </div>`;
+        })
+        .join("");
+}
